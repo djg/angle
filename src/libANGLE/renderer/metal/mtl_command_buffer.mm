@@ -1455,11 +1455,23 @@ inline void RenderCommandEncoder::initAttachmentWriteDependencyAndScissorRect(
         cmdBuffer().setWriteDependency(texture);
 
         const MipmapNativeLevel &mipLevel = attachment.level;
+        uint32_t textureWidth             = texture->width(mipLevel);
+        uint32_t textureHeight            = texture->height(mipLevel);
+
+        id<MTLRasterizationRateMap> rateMap = activeRasterizationRateMap();
+        if (rateMap)
+        {
+            auto screenTextureSize = [rateMap
+                mapPhysicalToScreenCoordinates:MTLCoordinate2DMake(textureWidth, textureHeight)
+                                      forLayer:0];
+            textureWidth           = static_cast<uint32_t>(std::round(screenTextureSize.x));
+            textureHeight          = static_cast<uint32_t>(std::round(screenTextureSize.y));
+        }
 
         mRenderPassMaxScissorRect.width =
-            std::min<NSUInteger>(mRenderPassMaxScissorRect.width, texture->width(mipLevel));
+            std::min<NSUInteger>(mRenderPassMaxScissorRect.width, textureWidth);
         mRenderPassMaxScissorRect.height =
-            std::min<NSUInteger>(mRenderPassMaxScissorRect.height, texture->height(mipLevel));
+            std::min<NSUInteger>(mRenderPassMaxScissorRect.height, textureHeight);
     }
 }
 

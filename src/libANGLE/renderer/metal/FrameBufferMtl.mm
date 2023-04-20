@@ -489,7 +489,7 @@ angle::Result FramebufferMtl::blit(const gl::Context *context,
                             gl::Command::Blit));
     }
 
-    const gl::Rectangle srcFramebufferDimensions = srcFrameBuffer->getCompleteRenderArea();
+    const gl::Rectangle srcFramebufferDimensions = srcFrameBuffer->getCompleteSourceArea();
     const gl::Rectangle dstFramebufferDimensions = this->getCompleteRenderArea();
 
     FloatRectangle srcRect(sourceAreaIn);
@@ -686,6 +686,12 @@ gl::FramebufferStatus FramebufferMtl::checkStatus(const gl::Context *context) co
     return gl::FramebufferStatus::Complete();
 }
 
+id<MTLRasterizationRateMap> FramebufferMtl::activeRasterizationRateMap() const
+{
+    return (mRenderPassDesc.rasterizationRateMap) ? mRenderPassDesc.rasterizationRateMap->get()
+                                                  : Nil;
+}
+
 gl::FramebufferStatus FramebufferMtl::checkPackedDepthStencilAttachment() const
 {
     if (ANGLE_APPLE_AVAILABLE_XCI(10.14, 13.1, 12.0))
@@ -756,6 +762,10 @@ angle::Result FramebufferMtl::syncState(const gl::Context *context,
             case gl::Framebuffer::DIRTY_BIT_DEFAULT_HEIGHT:
             case gl::Framebuffer::DIRTY_BIT_DEFAULT_SAMPLES:
             case gl::Framebuffer::DIRTY_BIT_DEFAULT_FIXED_SAMPLE_LOCATIONS:
+                break;
+            case gl::Framebuffer::DIRTY_BIT_RASTERIZATION_RATE_MAP:
+                mRenderPassDesc.rasterizationRateMap = mtl::RasterizationRateMap::MakeFromMetal(
+                    (__bridge id<MTLRasterizationRateMap>)(mState.getRasterizationRateMap()));
                 break;
             default:
             {
@@ -893,9 +903,24 @@ int FramebufferMtl::getSamples() const
     return mRenderPassDesc.sampleCount;
 }
 
-gl::Rectangle FramebufferMtl::getCompleteRenderArea() const
+gl::Rectangle FramebufferMtl::getCompleteSourceArea() const
 {
     return gl::Rectangle(0, 0, mState.getDimensions().width, mState.getDimensions().height);
+}
+
+gl::Rectangle FramebufferMtl::getCompleteRenderArea() const
+{
+    GLint width  = mState.getDimensions().width;
+    GLint height = mState.getDimensions().height;
+
+    id<MTLRasterizationRateMap> rateMap = activeRasterizationRateMap();
+    if (rateMap)
+    {
+        width  = static_cast<GLint>(rateMap.screenSize.width);
+        height = static_cast<GLint>(rateMap.screenSize.height);
+    }
+
+    return gl::Rectangle(0, 0, width, height);
 }
 
 bool FramebufferMtl::renderPassHasStarted(ContextMtl *contextMtl) const
@@ -1368,9 +1393,8 @@ angle::Result FramebufferMtl::clearImpl(const gl::Context *context,
         return angle::Result::Continue;
     }
 
-    ContextMtl *contextMtl = mtl::GetImpl(context);
-    const gl::Rectangle renderArea(0, 0, mState.getDimensions().width,
-                                   mState.getDimensions().height);
+    ContextMtl *contextMtl         = mtl::GetImpl(context);
+    const gl::Rectangle renderArea = getCompleteRenderArea();
 
     clearOpts.colorFormat    = mRenderPassFirstColorAttachmentFormat;
     clearOpts.dstTextureSize = mState.getExtents();

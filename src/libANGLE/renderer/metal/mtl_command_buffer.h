@@ -578,6 +578,13 @@ class RenderCommandEncoder final : public CommandEncoder
     {
         return static_cast<id<MTLRenderCommandEncoder>>(CommandEncoder::get());
     }
+
+    id<MTLRasterizationRateMap> activeRasterizationRateMap() const
+    {
+        return (mRenderPassDesc.rasterizationRateMap) ? mRenderPassDesc.rasterizationRateMap->get()
+                                                      : Nil;
+    }
+
     void insertDebugSignImpl(NSString *label) override;
 
     void initAttachmentWriteDependencyAndScissorRect(const RenderPassAttachmentDesc &attachment);

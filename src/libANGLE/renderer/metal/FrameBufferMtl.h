@@ -97,6 +97,7 @@ class FramebufferMtl : public FramebufferImpl
     void setFlipY(bool flipY) { mFlipY = flipY; }
     bool flipY() const { return mFlipY; }
 
+    gl::Rectangle getCompleteSourceArea() const;
     gl::Rectangle getCompleteRenderArea() const;
     int getSamples() const;
     WindowSurfaceMtl *getAttachedBackbuffer() const { return mBackbuffer; }
@@ -128,6 +129,7 @@ class FramebufferMtl : public FramebufferImpl
 
   private:
     void reset();
+    id<MTLRasterizationRateMap> activeRasterizationRateMap() const;
     gl::FramebufferStatus checkPackedDepthStencilAttachment() const;
     angle::Result invalidateImpl(const gl::Context *context,
                                  size_t count,
