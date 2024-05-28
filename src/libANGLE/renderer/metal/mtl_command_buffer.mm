@@ -1497,6 +1497,10 @@ inline void RenderCommandEncoder::initAttachmentWriteDependencyAndScissorRect(
     if (texture)
     {
         cmdBuffer().setWriteDependency(texture, /*isRenderCommand=*/true);
+        if (attachment.resolveTexture)
+        {
+            cmdBuffer().setWriteDependency(attachment.resolveTexture, /*isRenderCommand=*/true);
+        }
 
         const MipmapNativeLevel &mipLevel = attachment.level;
 

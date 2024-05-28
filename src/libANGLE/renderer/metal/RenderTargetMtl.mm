@@ -23,20 +23,21 @@ void RenderTargetMtl::set(const mtl::TextureRef &texture,
                           uint32_t layer,
                           const mtl::Format &format)
 {
-    setWithImplicitMSTexture(texture, nullptr, level, layer, format);
+    setWithResolveTexture(texture, nullptr, level, layer, format);
 }
 
-void RenderTargetMtl::setWithImplicitMSTexture(const mtl::TextureRef &texture,
-                                               const mtl::TextureRef &implicitMSTexture,
-                                               const mtl::MipmapNativeLevel &level,
-                                               uint32_t layer,
-                                               const mtl::Format &format)
+void RenderTargetMtl::setWithResolveTexture(const mtl::TextureRef &texture,
+                                            const mtl::TextureRef &resolveTexture,
+                                            const mtl::MipmapNativeLevel &level,
+                                            uint32_t layer,
+                                            const mtl::Format &format)
 {
-    mTexture           = texture;
-    mImplicitMSTexture = implicitMSTexture;
-    mLevelIndex        = level;
-    mLayerIndex        = layer;
-    mFormat            = format;
+    ASSERT(texture);
+    mTexture        = texture;
+    mResolveTexture = resolveTexture;
+    mLevelIndex     = level;
+    mLayerIndex     = layer;
+    mFormat         = format;
 }
 
 void RenderTargetMtl::setTexture(const mtl::TextureRef &texture)
@@ -44,21 +45,22 @@ void RenderTargetMtl::setTexture(const mtl::TextureRef &texture)
     mTexture = texture;
 }
 
-void RenderTargetMtl::setImplicitMSTexture(const mtl::TextureRef &implicitMSTexture)
+void RenderTargetMtl::setResolveTexture(const mtl::TextureRef &resolveTexture)
 {
-    mImplicitMSTexture = implicitMSTexture;
+    ASSERT(!mTexture.expired());
+    mResolveTexture = resolveTexture;
 }
 
 void RenderTargetMtl::duplicateFrom(const RenderTargetMtl &src)
 {
-    setWithImplicitMSTexture(src.getTexture(), src.getImplicitMSTexture(), src.getLevelIndex(),
-                             src.getLayerIndex(), src.getFormat());
+    setWithResolveTexture(src.getTexture(), src.getResolveTexture(), src.getLevelIndex(),
+                          src.getLayerIndex(), src.getFormat());
 }
 
 void RenderTargetMtl::reset()
 {
     mTexture.reset();
-    mImplicitMSTexture.reset();
+    mResolveTexture.reset();
     mLevelIndex = mtl::kZeroNativeMipLevel;
     mLayerIndex = 0;
     mFormat     = mtl::Format();
@@ -66,17 +68,26 @@ void RenderTargetMtl::reset()
 
 uint32_t RenderTargetMtl::getRenderSamples() const
 {
-    mtl::TextureRef implicitMSTex = getImplicitMSTexture();
-    mtl::TextureRef tex           = getTexture();
-    return implicitMSTex ? implicitMSTex->samples() : (tex ? tex->samples() : 1);
+    mtl::TextureRef tex = getTexture();
+    return tex ? tex->samples() : 1;
 }
 
 void RenderTargetMtl::toRenderPassAttachmentDesc(mtl::RenderPassAttachmentDesc *rpaDescOut) const
 {
-    rpaDescOut->texture           = mTexture.lock();
-    rpaDescOut->implicitMSTexture = mImplicitMSTexture.lock();
-    rpaDescOut->level             = mLevelIndex;
-    rpaDescOut->sliceOrDepth      = mLayerIndex;
-    rpaDescOut->blendable         = mFormat.getCaps().blendable;
+    rpaDescOut->texture        = getTexture();
+    rpaDescOut->resolveTexture = getResolveTexture();
+    rpaDescOut->level          = mLevelIndex;
+    rpaDescOut->sliceOrDepth   = mLayerIndex;
+    rpaDescOut->blendable      = mFormat.getCaps().blendable;
+}
+
+void RenderTargetMtl::toRenderPassResolveAttachmentDesc(
+    mtl::RenderPassAttachmentDesc *rpaDescOut) const
+{
+    ASSERT(!getResolveTexture());
+    ASSERT(getRenderSamples() == 1);
+    rpaDescOut->resolveTexture      = getTexture();
+    rpaDescOut->resolveLevel        = mLevelIndex;
+    rpaDescOut->resolveSliceOrDepth = mLayerIndex;
 }
 }  // namespace rx

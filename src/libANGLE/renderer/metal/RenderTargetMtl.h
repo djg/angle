@@ -33,28 +33,29 @@ class RenderTargetMtl final : public FramebufferAttachmentRenderTarget
              const mtl::MipmapNativeLevel &level,
              uint32_t layer,
              const mtl::Format &format);
-    void setWithImplicitMSTexture(const mtl::TextureRef &texture,
-                                  const mtl::TextureRef &implicitMSTexture,
-                                  const mtl::MipmapNativeLevel &level,
-                                  uint32_t layer,
-                                  const mtl::Format &format);
+    void setWithResolveTexture(const mtl::TextureRef &texture,
+                               const mtl::TextureRef &resolveTexture,
+                               const mtl::MipmapNativeLevel &level,
+                               uint32_t layer,
+                               const mtl::Format &format);
     void setTexture(const mtl::TextureRef &texture);
-    void setImplicitMSTexture(const mtl::TextureRef &implicitMSTexture);
+    void setResolveTexture(const mtl::TextureRef &resolveTexture);
     void duplicateFrom(const RenderTargetMtl &src);
     void reset();
 
     mtl::TextureRef getTexture() const { return mTexture.lock(); }
-    mtl::TextureRef getImplicitMSTexture() const { return mImplicitMSTexture.lock(); }
+    mtl::TextureRef getResolveTexture() const { return mResolveTexture.lock(); }
     const mtl::MipmapNativeLevel &getLevelIndex() const { return mLevelIndex; }
     uint32_t getLayerIndex() const { return mLayerIndex; }
     uint32_t getRenderSamples() const;
     const mtl::Format &getFormat() const { return mFormat; }
 
     void toRenderPassAttachmentDesc(mtl::RenderPassAttachmentDesc *rpaDescOut) const;
+    void toRenderPassResolveAttachmentDesc(mtl::RenderPassAttachmentDesc *rpaDescOut) const;
 
   private:
     mtl::TextureWeakRef mTexture;
-    mtl::TextureWeakRef mImplicitMSTexture;
+    mtl::TextureWeakRef mResolveTexture;
     mtl::MipmapNativeLevel mLevelIndex = mtl::kZeroNativeMipLevel;
     uint32_t mLayerIndex               = 0;
     mtl::Format mFormat;

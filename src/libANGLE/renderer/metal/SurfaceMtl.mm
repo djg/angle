@@ -357,14 +357,13 @@ angle::Result SurfaceMtl::ensureCompanionTexturesSizeCorrect(const gl::Context *
                                         /** renderTargetOnly */ mAutoResolveMSColorTexture,
                                         &mMSColorTexture));
 
+        mColorRenderTarget.setTexture(mMSColorTexture);
         if (mAutoResolveMSColorTexture)
         {
             // Use auto MSAA resolve at the end of render pass.
-            mColorRenderTarget.setImplicitMSTexture(mMSColorTexture);
-        }
-        else
-        {
-            mColorRenderTarget.setTexture(mMSColorTexture);
+            // TODO(djg):
+            // mColorRenderTarget.setImplicitMSTexture(mMSColorTexture);
+            mColorRenderTarget.setResolveTexture(mColorTexture);
         }
     }
 
@@ -678,8 +677,11 @@ angle::Result WindowSurfaceMtl::obtainNextDrawable(const gl::Context *context)
         {
             mColorTexture = mtl::Texture::MakeFromMetal(mCurrentDrawable.get().texture);
             ASSERT(!mColorRenderTarget.getTexture());
-            mColorRenderTarget.setWithImplicitMSTexture(mColorTexture, mMSColorTexture,
-                                                        mtl::kZeroNativeMipLevel, 0, mColorFormat);
+            // TODO(djg):
+            // mColorRenderTarget.setWithImplicitMSTexture(mColorTexture, mMSColorTexture,
+            //                                             mtl::kZeroNativeMipLevel, 0,
+            //                                             mColorFormat);
+            mColorRenderTarget.set(mColorTexture, mtl::kZeroNativeMipLevel, 0, mColorFormat);
         }
         else
         {

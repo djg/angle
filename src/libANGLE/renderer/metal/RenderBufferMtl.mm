@@ -28,8 +28,9 @@ void RenderbufferMtl::onDestroy(const gl::Context *context)
 
 void RenderbufferMtl::releaseTexture()
 {
-    mTexture           = nullptr;
-    mImplicitMSTexture = nullptr;
+    mTexture = nullptr;
+    // mImplicitMSTexture = nullptr;
+    mResolveTexture = nullptr;
 }
 
 angle::Result RenderbufferMtl::setStorageImpl(const gl::Context *context,
@@ -57,7 +58,8 @@ angle::Result RenderbufferMtl::setStorageImpl(const gl::Context *context,
     mFormat = contextMtl->getPixelFormat(angleFormatId);
 
     bool useImplicitResolve =
-        contextMtl->getDisplay()->getFeatures().alwaysResolveMultisampleRenderBuffers.enabled;
+        contextMtl->getDisplay()->getFeatures().alwaysResolveMultisampleRenderBuffers.enabled &&
+        mFormat.getCaps().resolve;
 
     uint32_t actualSamples;
     if (samples == 0)
@@ -77,84 +79,59 @@ angle::Result RenderbufferMtl::setStorageImpl(const gl::Context *context,
 
     if ((mTexture == nullptr || !mTexture->valid()) && (width != 0 && height != 0))
     {
-        if (actualSamples == 1 || (useImplicitResolve && mFormat.getCaps().resolve))
+        if (actualSamples > 1 && useImplicitResolve)
+        {
+            ASSERT(mFormat.getCaps().resolve);
+            ANGLE_TRY(mtl::Texture::Make2DMSTexture(
+                contextMtl, mFormat, static_cast<uint32_t>(width), static_cast<uint32_t>(height),
+                actualSamples,
+                /* renderTargetOnly */ useImplicitResolve,
+                /* allowFormatView */ mFormat.hasDepthAndStencilBits(), &mTexture));
+            ANGLE_TRY(mtl::Texture::Make2DTexture(
+                contextMtl, mFormat, static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1,
+                /* renderTargetOnly */ false,
+                /* allowFormatView */ mFormat.hasDepthAndStencilBits(), &mResolveTexture));
+        }
+        else
         {
             ANGLE_TRY(mtl::Texture::Make2DTexture(
                 contextMtl, mFormat, static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1,
                 /* renderTargetOnly */ false,
                 /* allowFormatView */ mFormat.hasDepthAndStencilBits(), &mTexture));
-
-            // Use implicit resolve if alwaysResolveMultisampleRenderBuffers feature is enabled. At
-            // the end of every render pass, the MSAA render buffer will be automatically resolved
-            // to a single sampled texture.
-            if (actualSamples > 1)
-            {
-                // This format must supports implicit resolve
-                ASSERT(mFormat.getCaps().resolve);
-
-                ANGLE_TRY(mtl::Texture::Make2DMSTexture(
-                    contextMtl, mFormat, static_cast<uint32_t>(width),
-                    static_cast<uint32_t>(height), actualSamples,
-                    /* renderTargetOnly */ true,
-                    /* allowFormatView */ mFormat.hasDepthAndStencilBits(), &mImplicitMSTexture));
-            }
-        }
-        else
-        {
-            ANGLE_TRY(mtl::Texture::Make2DMSTexture(
-                contextMtl, mFormat, static_cast<uint32_t>(width), static_cast<uint32_t>(height),
-                actualSamples,
-                /* renderTargetOnly */ false,
-                /* allowFormatView */ mFormat.hasDepthAndStencilBits(), &mTexture));
         }
 
-        mRenderTarget.setWithImplicitMSTexture(mTexture, mImplicitMSTexture,
-                                               mtl::kZeroNativeMipLevel, 0, mFormat);
+        mRenderTarget.setWithResolveTexture(mTexture, mResolveTexture, mtl::kZeroNativeMipLevel, 0,
+                                            mFormat);
 
         // For emulated channels that GL texture intends to not have,
         // we need to initialize their content.
         bool emulatedChannels = mtl::IsFormatEmulated(mFormat);
         if (emulatedChannels)
         {
-            gl::ImageIndex index;
-
-            if (actualSamples > 1)
-            {
-                index = gl::ImageIndex::Make2DMultisample();
-            }
-            else
-            {
-                index = gl::ImageIndex::Make2D(0);
-            }
-
+            gl::ImageIndex index = (actualSamples > 1) ? gl::ImageIndex::Make2DMultisample()
+                                                       : gl::ImageIndex::Make2D(0);
             ANGLE_TRY(mtl::InitializeTextureContents(context, mTexture, mFormat,
                                                      mtl::ImageNativeIndex(index, 0)));
-            if (mImplicitMSTexture)
+            if (mResolveTexture)
             {
                 ANGLE_TRY(mtl::InitializeTextureContents(
-                    context, mImplicitMSTexture, mFormat,
-                    mtl::ImageNativeIndex(gl::ImageIndex::Make2DMultisample(), 0)));
+                    context, mResolveTexture, mFormat,
+                    mtl::ImageNativeIndex(gl::ImageIndex::Make2D(0), 0)));
             }
         }  // if (emulatedChannels)
+
         bool isDepthStencil = mFormat.hasDepthOrStencilBits();
         if (isDepthStencil)
         {
-            gl::ImageIndex index;
-            if (actualSamples > 1)
-            {
-                index = gl::ImageIndex::Make2DMultisample();
-            }
-            else
-            {
-                index = gl::ImageIndex::Make2D(0);
-            }
+            gl::ImageIndex index = (actualSamples > 1) ? gl::ImageIndex::Make2DMultisample()
+                                                       : gl::ImageIndex::Make2D(0);
             ANGLE_TRY(mtl::InitializeDepthStencilTextureContentsGPU(
                 context, mTexture, mFormat, mtl::ImageNativeIndex(index, 0)));
-            if (mImplicitMSTexture)
+            if (mResolveTexture)
             {
                 ANGLE_TRY(mtl::InitializeDepthStencilTextureContentsGPU(
-                    context, mImplicitMSTexture, mFormat,
-                    mtl::ImageNativeIndex(gl::ImageIndex::Make2DMultisample(), 0)));
+                    context, mResolveTexture, mFormat,
+                    mtl::ImageNativeIndex(gl::ImageIndex::Make2D(0), 0)));
             }
         }
     }

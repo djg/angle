@@ -58,7 +58,8 @@ class RenderbufferMtl : public RenderbufferImpl
 
     mtl::Format mFormat;
     mtl::TextureRef mTexture;
-    mtl::TextureRef mImplicitMSTexture;
+    //    mtl::TextureRef mImplicitMSTexture;
+    mtl::TextureRef mResolveTexture;
     RenderTargetMtl mRenderTarget;
 };
 
