@@ -244,6 +244,13 @@ class Framebuffer final : public angle::ObserverInterface,
                                 GLint baseViewIndex);
     void resetAttachment(const Context *context, GLenum binding);
 
+    void setAttachmentResolve(const Context *context,
+                              GLenum type,
+                              GLenum binding,
+                              const ImageIndex &textureIndex,
+                              FramebufferAttachmentObject *resource);
+    void resetAttachmentResolve(const Context *contxt, GLenum binding);
+
     bool detachTexture(Context *context, TextureID texture);
     bool detachRenderbuffer(Context *context, RenderbufferID renderbuffer);
 
@@ -490,11 +497,13 @@ class Framebuffer final : public angle::ObserverInterface,
                        GLenum binding,
                        const ImageIndex &textureIndex,
                        FramebufferAttachmentObject *resource,
+                       int slot,
                        GLsizei numViews,
                        GLuint baseViewIndex,
                        bool isMultiview,
                        GLsizei samplesIn);
     void commitWebGL1DepthStencilIfConsistent(const Context *context,
+                                              int slot,
                                               GLsizei numViews,
                                               GLuint baseViewIndex,
                                               bool isMultiview,
@@ -504,6 +513,7 @@ class Framebuffer final : public angle::ObserverInterface,
                            GLenum binding,
                            const ImageIndex &textureIndex,
                            FramebufferAttachmentObject *resource,
+                           int slot,
                            GLsizei numViews,
                            GLuint baseViewIndex,
                            bool isMultiview,
@@ -516,6 +526,7 @@ class Framebuffer final : public angle::ObserverInterface,
                           GLenum binding,
                           const ImageIndex &textureIndex,
                           FramebufferAttachmentObject *resource,
+                          int slot,
                           GLsizei numViews,
                           GLuint baseViewIndex,
                           bool isMultiview,

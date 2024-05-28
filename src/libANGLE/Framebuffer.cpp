@@ -852,15 +852,18 @@ void Framebuffer::onDestroy(const Context *context)
         std::ignore = unsetSurfaces(context);
     }
 
-    for (auto &attachment : mState.mColorAttachments)
+    for (int slot = 0; slot < gl::FramebufferAttachment::kSlotCount; ++slot)
     {
-        attachment.detach(context, mState.mFramebufferSerial);
+        for (auto &attachment : mState.mColorAttachments)
+        {
+            attachment.detach(context, slot, mState.mFramebufferSerial);
+        }
+        mState.mDepthAttachment.detach(context, slot, mState.mFramebufferSerial);
+        mState.mStencilAttachment.detach(context, slot, mState.mFramebufferSerial);
+        mState.mWebGLDepthAttachment.detach(context, slot, mState.mFramebufferSerial);
+        mState.mWebGLStencilAttachment.detach(context, slot, mState.mFramebufferSerial);
+        mState.mWebGLDepthStencilAttachment.detach(context, slot, mState.mFramebufferSerial);
     }
-    mState.mDepthAttachment.detach(context, mState.mFramebufferSerial);
-    mState.mStencilAttachment.detach(context, mState.mFramebufferSerial);
-    mState.mWebGLDepthAttachment.detach(context, mState.mFramebufferSerial);
-    mState.mWebGLStencilAttachment.detach(context, mState.mFramebufferSerial);
-    mState.mWebGLDepthStencilAttachment.detach(context, mState.mFramebufferSerial);
 
     if (mPixelLocalStorage)
     {
@@ -886,7 +889,7 @@ egl::Error Framebuffer::setSurfaces(const Context *context,
     if (surface)
     {
         setAttachmentImpl(context, GL_FRAMEBUFFER_DEFAULT, GL_BACK, ImageIndex(), surface,
-                          FramebufferAttachment::kDefaultNumViews,
+                          FramebufferAttachment::kSlotMain, FramebufferAttachment::kDefaultNumViews,
                           FramebufferAttachment::kDefaultBaseViewIndex, false,
                           FramebufferAttachment::kDefaultRenderToTextureSamples);
         mDirtyBits.set(DIRTY_BIT_COLOR_ATTACHMENT_0);
@@ -894,6 +897,7 @@ egl::Error Framebuffer::setSurfaces(const Context *context,
         if (surface->getConfig()->depthSize > 0)
         {
             setAttachmentImpl(context, GL_FRAMEBUFFER_DEFAULT, GL_DEPTH, ImageIndex(), surface,
+                              FramebufferAttachment::kSlotMain,
                               FramebufferAttachment::kDefaultNumViews,
                               FramebufferAttachment::kDefaultBaseViewIndex, false,
                               FramebufferAttachment::kDefaultRenderToTextureSamples);
@@ -903,6 +907,7 @@ egl::Error Framebuffer::setSurfaces(const Context *context,
         if (surface->getConfig()->stencilSize > 0)
         {
             setAttachmentImpl(context, GL_FRAMEBUFFER_DEFAULT, GL_STENCIL, ImageIndex(), surface,
+                              FramebufferAttachment::kSlotMain,
                               FramebufferAttachment::kDefaultNumViews,
                               FramebufferAttachment::kDefaultBaseViewIndex, false,
                               FramebufferAttachment::kDefaultRenderToTextureSamples);
@@ -943,8 +948,9 @@ void Framebuffer::setReadSurface(const Context *context, egl::Surface *readSurfa
     // updateAttachment() without mState.mResourceNeedsInit.set()
     mState.mDefaultFramebufferReadAttachment.attach(
         context, GL_FRAMEBUFFER_DEFAULT, GL_BACK, ImageIndex(), readSurface,
-        FramebufferAttachment::kDefaultNumViews, FramebufferAttachment::kDefaultBaseViewIndex,
-        false, FramebufferAttachment::kDefaultRenderToTextureSamples, mState.mFramebufferSerial);
+        gl::FramebufferAttachment::kSlotMain, FramebufferAttachment::kDefaultNumViews,
+        FramebufferAttachment::kDefaultBaseViewIndex, false,
+        FramebufferAttachment::kDefaultRenderToTextureSamples, mState.mFramebufferSerial);
 
     if (context->getClientVersion() >= ES_3_0)
     {
@@ -962,18 +968,21 @@ egl::Error Framebuffer::unsetSurfaces(const Context *context)
     if (mState.mColorAttachments[0].isAttached())
     {
         const egl::Surface *surface = mState.mColorAttachments[0].getSurface();
-        mState.mColorAttachments[0].detach(context, mState.mFramebufferSerial);
+        mState.mColorAttachments[0].detach(context, gl::FramebufferAttachment::kSlotMain,
+                                           mState.mFramebufferSerial);
         mDirtyBits.set(DIRTY_BIT_COLOR_ATTACHMENT_0);
 
         if (mState.mDepthAttachment.isAttached())
         {
-            mState.mDepthAttachment.detach(context, mState.mFramebufferSerial);
+            mState.mDepthAttachment.detach(context, gl::FramebufferAttachment::kSlotMain,
+                                           mState.mFramebufferSerial);
             mDirtyBits.set(DIRTY_BIT_DEPTH_ATTACHMENT);
         }
 
         if (mState.mStencilAttachment.isAttached())
         {
-            mState.mStencilAttachment.detach(context, mState.mFramebufferSerial);
+            mState.mStencilAttachment.detach(context, gl::FramebufferAttachment::kSlotMain,
+                                             mState.mFramebufferSerial);
             mDirtyBits.set(DIRTY_BIT_STENCIL_ATTACHMENT);
         }
 
@@ -991,7 +1000,8 @@ egl::Error Framebuffer::unsetSurfaces(const Context *context)
         ASSERT(mCachedStatus.value().reason == err::kFramebufferIncompleteSurfaceless);
     }
 
-    mState.mDefaultFramebufferReadAttachment.detach(context, mState.mFramebufferSerial);
+    mState.mDefaultFramebufferReadAttachment.detach(context, gl::FramebufferAttachment::kSlotMain,
+                                                    mState.mFramebufferSerial);
     mState.mDefaultFramebufferReadAttachmentInitialized = false;
     return egl::NoError();
 }
@@ -1924,7 +1934,7 @@ void Framebuffer::setAttachment(const Context *context,
                                 const ImageIndex &textureIndex,
                                 FramebufferAttachmentObject *resource)
 {
-    setAttachment(context, type, binding, textureIndex, resource,
+    setAttachment(context, type, binding, textureIndex, resource, FramebufferAttachment::kSlotMain,
                   FramebufferAttachment::kDefaultNumViews,
                   FramebufferAttachment::kDefaultBaseViewIndex, false,
                   FramebufferAttachment::kDefaultRenderToTextureSamples);
@@ -1937,7 +1947,7 @@ void Framebuffer::setAttachmentMultisample(const Context *context,
                                            FramebufferAttachmentObject *resource,
                                            GLsizei samples)
 {
-    setAttachment(context, type, binding, textureIndex, resource,
+    setAttachment(context, type, binding, textureIndex, resource, FramebufferAttachment::kSlotMain,
                   FramebufferAttachment::kDefaultNumViews,
                   FramebufferAttachment::kDefaultBaseViewIndex, false, samples);
 }
@@ -1947,6 +1957,7 @@ void Framebuffer::setAttachment(const Context *context,
                                 GLenum binding,
                                 const ImageIndex &textureIndex,
                                 FramebufferAttachmentObject *resource,
+                                int slot,
                                 GLsizei numViews,
                                 GLuint baseViewIndex,
                                 bool isMultiview,
@@ -1966,8 +1977,8 @@ void Framebuffer::setAttachment(const Context *context,
     // Context may be null in unit tests.
     if (!context || !context->isWebGL1())
     {
-        setAttachmentImpl(context, type, binding, textureIndex, resource, numViews, baseViewIndex,
-                          isMultiview, samples);
+        setAttachmentImpl(context, type, binding, textureIndex, resource, slot, numViews,
+                          baseViewIndex, isMultiview, samples);
         return;
     }
 
@@ -1976,28 +1987,29 @@ void Framebuffer::setAttachment(const Context *context,
         case GL_DEPTH_STENCIL:
         case GL_DEPTH_STENCIL_ATTACHMENT:
             mState.mWebGLDepthStencilAttachment.attach(
-                context, type, binding, textureIndex, resource, numViews, baseViewIndex,
+                context, type, binding, textureIndex, resource, slot, numViews, baseViewIndex,
                 isMultiview, samples, mState.mFramebufferSerial);
             break;
         case GL_DEPTH:
         case GL_DEPTH_ATTACHMENT:
             mState.mWebGLDepthAttachment.attach(context, type, binding, textureIndex, resource,
-                                                numViews, baseViewIndex, isMultiview, samples,
+                                                slot, numViews, baseViewIndex, isMultiview, samples,
                                                 mState.mFramebufferSerial);
             break;
         case GL_STENCIL:
         case GL_STENCIL_ATTACHMENT:
             mState.mWebGLStencilAttachment.attach(context, type, binding, textureIndex, resource,
-                                                  numViews, baseViewIndex, isMultiview, samples,
-                                                  mState.mFramebufferSerial);
+                                                  slot, numViews, baseViewIndex, isMultiview,
+                                                  samples, mState.mFramebufferSerial);
             break;
         default:
-            setAttachmentImpl(context, type, binding, textureIndex, resource, numViews,
+            setAttachmentImpl(context, type, binding, textureIndex, resource, slot, numViews,
                               baseViewIndex, isMultiview, samples);
             return;
     }
 
-    commitWebGL1DepthStencilIfConsistent(context, numViews, baseViewIndex, isMultiview, samples);
+    commitWebGL1DepthStencilIfConsistent(context, slot, numViews, baseViewIndex, isMultiview,
+                                         samples);
 }
 
 void Framebuffer::setAttachmentMultiview(const Context *context,
@@ -2008,11 +2020,25 @@ void Framebuffer::setAttachmentMultiview(const Context *context,
                                          GLsizei numViews,
                                          GLint baseViewIndex)
 {
-    setAttachment(context, type, binding, textureIndex, resource, numViews, baseViewIndex, true,
+    setAttachment(context, type, binding, textureIndex, resource,
+                  gl::FramebufferAttachment::kSlotMain, numViews, baseViewIndex, true,
+                  FramebufferAttachment::kDefaultRenderToTextureSamples);
+}
+
+void Framebuffer::setAttachmentResolve(const Context *context,
+                                       GLenum type,
+                                       GLenum binding,
+                                       const ImageIndex &textureIndex,
+                                       FramebufferAttachmentObject *resource)
+{
+    setAttachment(context, type, binding, textureIndex, resource,
+                  FramebufferAttachment::kSlotResolve, FramebufferAttachment::kDefaultNumViews,
+                  FramebufferAttachment::kDefaultBaseViewIndex, false,
                   FramebufferAttachment::kDefaultRenderToTextureSamples);
 }
 
 void Framebuffer::commitWebGL1DepthStencilIfConsistent(const Context *context,
+                                                       int slot,
                                                        GLsizei numViews,
                                                        GLuint baseViewIndex,
                                                        bool isMultiview,
@@ -2053,18 +2079,18 @@ void Framebuffer::commitWebGL1DepthStencilIfConsistent(const Context *context,
     {
         const auto &depth = mState.mWebGLDepthAttachment;
         setAttachmentImpl(context, depth.type(), GL_DEPTH_ATTACHMENT,
-                          getImageIndexIfTextureAttachment(depth), depth.getResource(), numViews,
-                          baseViewIndex, isMultiview, samples);
-        setAttachmentImpl(context, GL_NONE, GL_STENCIL_ATTACHMENT, ImageIndex(), nullptr, numViews,
-                          baseViewIndex, isMultiview, samples);
+                          getImageIndexIfTextureAttachment(depth), depth.getResource(), slot,
+                          numViews, baseViewIndex, isMultiview, samples);
+        setAttachmentImpl(context, GL_NONE, GL_STENCIL_ATTACHMENT, ImageIndex(), nullptr, slot,
+                          numViews, baseViewIndex, isMultiview, samples);
     }
     else if (mState.mWebGLStencilAttachment.isAttached())
     {
         const auto &stencil = mState.mWebGLStencilAttachment;
-        setAttachmentImpl(context, GL_NONE, GL_DEPTH_ATTACHMENT, ImageIndex(), nullptr, numViews,
-                          baseViewIndex, isMultiview, samples);
+        setAttachmentImpl(context, GL_NONE, GL_DEPTH_ATTACHMENT, ImageIndex(), nullptr, slot,
+                          numViews, baseViewIndex, isMultiview, samples);
         setAttachmentImpl(context, stencil.type(), GL_STENCIL_ATTACHMENT,
-                          getImageIndexIfTextureAttachment(stencil), stencil.getResource(),
+                          getImageIndexIfTextureAttachment(stencil), stencil.getResource(), slot,
                           numViews, baseViewIndex, isMultiview, samples);
     }
     else if (mState.mWebGLDepthStencilAttachment.isAttached())
@@ -2072,19 +2098,19 @@ void Framebuffer::commitWebGL1DepthStencilIfConsistent(const Context *context,
         const auto &depthStencil = mState.mWebGLDepthStencilAttachment;
         setAttachmentImpl(context, depthStencil.type(), GL_DEPTH_ATTACHMENT,
                           getImageIndexIfTextureAttachment(depthStencil),
-                          depthStencil.getResource(), numViews, baseViewIndex, isMultiview,
+                          depthStencil.getResource(), slot, numViews, baseViewIndex, isMultiview,
                           samples);
         setAttachmentImpl(context, depthStencil.type(), GL_STENCIL_ATTACHMENT,
                           getImageIndexIfTextureAttachment(depthStencil),
-                          depthStencil.getResource(), numViews, baseViewIndex, isMultiview,
+                          depthStencil.getResource(), slot, numViews, baseViewIndex, isMultiview,
                           samples);
     }
     else
     {
-        setAttachmentImpl(context, GL_NONE, GL_DEPTH_ATTACHMENT, ImageIndex(), nullptr, numViews,
-                          baseViewIndex, isMultiview, samples);
-        setAttachmentImpl(context, GL_NONE, GL_STENCIL_ATTACHMENT, ImageIndex(), nullptr, numViews,
-                          baseViewIndex, isMultiview, samples);
+        setAttachmentImpl(context, GL_NONE, GL_DEPTH_ATTACHMENT, ImageIndex(), nullptr, slot,
+                          numViews, baseViewIndex, isMultiview, samples);
+        setAttachmentImpl(context, GL_NONE, GL_STENCIL_ATTACHMENT, ImageIndex(), nullptr, slot,
+                          numViews, baseViewIndex, isMultiview, samples);
     }
 }
 
@@ -2093,6 +2119,7 @@ void Framebuffer::setAttachmentImpl(const Context *context,
                                     GLenum binding,
                                     const ImageIndex &textureIndex,
                                     FramebufferAttachmentObject *resource,
+                                    int slot,
                                     GLsizei numViews,
                                     GLuint baseViewIndex,
                                     bool isMultiview,
@@ -2104,32 +2131,31 @@ void Framebuffer::setAttachmentImpl(const Context *context,
         case GL_DEPTH_STENCIL_ATTACHMENT:
             updateAttachment(context, &mState.mDepthAttachment, DIRTY_BIT_DEPTH_ATTACHMENT,
                              &mDirtyDepthAttachmentBinding, type, binding, textureIndex, resource,
-                             numViews, baseViewIndex, isMultiview, samples);
+                             slot, numViews, baseViewIndex, isMultiview, samples);
             updateAttachment(context, &mState.mStencilAttachment, DIRTY_BIT_STENCIL_ATTACHMENT,
                              &mDirtyStencilAttachmentBinding, type, binding, textureIndex, resource,
-                             numViews, baseViewIndex, isMultiview, samples);
+                             slot, numViews, baseViewIndex, isMultiview, samples);
             break;
 
         case GL_DEPTH:
         case GL_DEPTH_ATTACHMENT:
             updateAttachment(context, &mState.mDepthAttachment, DIRTY_BIT_DEPTH_ATTACHMENT,
                              &mDirtyDepthAttachmentBinding, type, binding, textureIndex, resource,
-                             numViews, baseViewIndex, isMultiview, samples);
+                             slot, numViews, baseViewIndex, isMultiview, samples);
             break;
 
         case GL_STENCIL:
         case GL_STENCIL_ATTACHMENT:
             updateAttachment(context, &mState.mStencilAttachment, DIRTY_BIT_STENCIL_ATTACHMENT,
                              &mDirtyStencilAttachmentBinding, type, binding, textureIndex, resource,
-                             numViews, baseViewIndex, isMultiview, samples);
+                             slot, numViews, baseViewIndex, isMultiview, samples);
             break;
 
         case GL_BACK:
             updateAttachment(context, &mState.mColorAttachments[0], DIRTY_BIT_COLOR_ATTACHMENT_0,
                              &mDirtyColorAttachmentBindings[0], type, binding, textureIndex,
-                             resource, numViews, baseViewIndex, isMultiview, samples);
+                             resource, slot, numViews, baseViewIndex, isMultiview, samples);
             mState.mColorAttachmentsMask.set(0);
-
             break;
 
         default:
@@ -2137,30 +2163,34 @@ void Framebuffer::setAttachmentImpl(const Context *context,
             const size_t colorIndex = binding - GL_COLOR_ATTACHMENT0;
             ASSERT(colorIndex < mState.mColorAttachments.size());
 
-            // Caches must be updated before notifying the observers.
-            ComponentType componentType = ComponentType::NoType;
-            if (!resource)
+            if (slot == FramebufferAttachment::kSlotMain)
             {
-                mFloat32ColorAttachmentBits.reset(colorIndex);
-                mSharedExponentColorAttachmentBits.reset(colorIndex);
-                mState.mColorAttachmentsMask.reset(colorIndex);
+                // Caches must be updated before notifying the observers.
+                ComponentType componentType = ComponentType::NoType;
+                if (!resource)
+                {
+                    mFloat32ColorAttachmentBits.reset(colorIndex);
+                    mSharedExponentColorAttachmentBits.reset(colorIndex);
+                    mState.mColorAttachmentsMask.reset(colorIndex);
+                }
+                else
+                {
+                    const InternalFormat *formatInfo =
+                        resource->getAttachmentFormat(binding, textureIndex).info;
+                    componentType = GetAttachmentComponentType(formatInfo->componentType);
+                    updateFloat32AndSharedExponentColorAttachmentBits(colorIndex, formatInfo);
+                    mState.mColorAttachmentsMask.set(colorIndex);
+                }
+                const bool enabled = (type != GL_NONE && getDrawBufferState(colorIndex) != GL_NONE);
+                mState.mEnabledDrawBuffers.set(colorIndex, enabled);
+                SetComponentTypeMask(componentType, colorIndex, &mState.mDrawBufferTypeMask);
             }
-            else
-            {
-                const InternalFormat *formatInfo =
-                    resource->getAttachmentFormat(binding, textureIndex).info;
-                componentType = GetAttachmentComponentType(formatInfo->componentType);
-                updateFloat32AndSharedExponentColorAttachmentBits(colorIndex, formatInfo);
-                mState.mColorAttachmentsMask.set(colorIndex);
-            }
-            const bool enabled = (type != GL_NONE && getDrawBufferState(colorIndex) != GL_NONE);
-            mState.mEnabledDrawBuffers.set(colorIndex, enabled);
-            SetComponentTypeMask(componentType, colorIndex, &mState.mDrawBufferTypeMask);
 
             const size_t dirtyBit = DIRTY_BIT_COLOR_ATTACHMENT_0 + colorIndex;
             updateAttachment(context, &mState.mColorAttachments[colorIndex], dirtyBit,
                              &mDirtyColorAttachmentBindings[colorIndex], type, binding,
-                             textureIndex, resource, numViews, baseViewIndex, isMultiview, samples);
+                             textureIndex, resource, slot, numViews, baseViewIndex, isMultiview,
+                             samples);
         }
         break;
     }
@@ -2174,13 +2204,14 @@ void Framebuffer::updateAttachment(const Context *context,
                                    GLenum binding,
                                    const ImageIndex &textureIndex,
                                    FramebufferAttachmentObject *resource,
+                                   int slot,
                                    GLsizei numViews,
                                    GLuint baseViewIndex,
                                    bool isMultiview,
                                    GLsizei samples)
 {
-    attachment->attach(context, type, binding, textureIndex, resource, numViews, baseViewIndex,
-                       isMultiview, samples, mState.mFramebufferSerial);
+    attachment->attach(context, type, binding, textureIndex, resource, slot, numViews,
+                       baseViewIndex, isMultiview, samples, mState.mFramebufferSerial);
     mDirtyBits.set(dirtyBit);
     mState.mResourceNeedsInit.set(dirtyBit, attachment->initState() == InitState::MayNeedInit);
     onDirtyBinding->bind(resource);
@@ -2192,6 +2223,11 @@ void Framebuffer::updateAttachment(const Context *context,
 void Framebuffer::resetAttachment(const Context *context, GLenum binding)
 {
     setAttachment(context, GL_NONE, binding, ImageIndex(), nullptr);
+}
+
+void Framebuffer::resetAttachmentResolve(const Context *context, GLenum binding)
+{
+    setAttachmentResolve(context, GL_NONE, binding, ImageIndex(), nullptr);
 }
 
 void Framebuffer::setWriteControlMode(SrgbWriteControlMode srgbWriteControlMode)

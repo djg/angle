@@ -180,7 +180,8 @@ class FramebufferMtl : public FramebufferImpl
     angle::Result updateStencilRenderTarget(const gl::Context *context);
     angle::Result updateCachedRenderTarget(const gl::Context *context,
                                            const gl::FramebufferAttachment *attachment,
-                                           RenderTargetMtl **cachedRenderTarget);
+                                           RenderTargetMtl **cachedRenderTarget,
+                                           int slot);
 
     angle::Result readPixelsToPBO(const gl::Context *context,
                                   const gl::Rectangle &area,
@@ -207,6 +208,11 @@ class FramebufferMtl : public FramebufferImpl
     angle::FixedVector<RenderTargetMtl *, mtl::kMaxRenderTargets> mColorRenderTargets;
     RenderTargetMtl *mDepthRenderTarget   = nullptr;
     RenderTargetMtl *mStencilRenderTarget = nullptr;
+
+    angle::FixedVector<RenderTargetMtl *, mtl::kMaxRenderTargets> mColorResolveRenderTargets;
+    RenderTargetMtl *mDepthResolveRenderTarget   = nullptr;
+    RenderTargetMtl *mStencilResolveRenderTarget = nullptr;
+
     mtl::RenderPassDesc mRenderPassDesc;
 
     const mtl::Format *mRenderPassFirstColorAttachmentFormat = nullptr;

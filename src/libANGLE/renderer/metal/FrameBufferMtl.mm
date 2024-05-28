@@ -121,6 +121,7 @@ angle::Result Copy2DTextureSlice0Level0ToTempTexture(const gl::Context *context,
 FramebufferMtl::FramebufferMtl(const gl::FramebufferState &state, ContextMtl *context, bool flipY)
     : FramebufferImpl(state),
       mColorRenderTargets(context->getNativeCaps().maxColorAttachments, nullptr),
+      mColorResolveRenderTargets(context->getNativeCaps().maxColorAttachments, nullptr),
       mBackbuffer(nullptr),
       mFlipY(flipY)
 {
@@ -136,6 +137,12 @@ void FramebufferMtl::reset()
         rt = nullptr;
     }
     mDepthRenderTarget = mStencilRenderTarget = nullptr;
+
+    for (auto &rt : mColorResolveRenderTargets)
+    {
+        rt = nullptr;
+    }
+    mDepthResolveRenderTarget = mStencilResolveRenderTarget = nullptr;
 
     mRenderPassFirstColorAttachmentFormat = nullptr;
 
@@ -278,6 +285,7 @@ angle::Result FramebufferMtl::clearBufferiv(const gl::Context *context,
 
     return clearImpl(context, clearColorBuffers, &clearOpts);
 }
+
 angle::Result FramebufferMtl::clearBufferfi(const gl::Context *context,
                                             GLenum buffer,
                                             GLint drawbuffer,
@@ -1023,36 +1031,54 @@ angle::Result FramebufferMtl::updateColorRenderTarget(const gl::Context *context
                                                       size_t colorIndexGL)
 {
     ASSERT(colorIndexGL < mColorRenderTargets.size());
+    auto *attachment = mState.getColorAttachment(colorIndexGL);
+
     // Reset load store action
     mRenderPassDesc.colorAttachments[colorIndexGL].reset();
-    return updateCachedRenderTarget(context, mState.getColorAttachment(colorIndexGL),
-                                    &mColorRenderTargets[colorIndexGL]);
+    ANGLE_TRY(updateCachedRenderTarget(context, attachment, &mColorRenderTargets[colorIndexGL],
+                                       gl::FramebufferAttachment::kSlotMain));
+    ANGLE_TRY(updateCachedRenderTarget(context, attachment,
+                                       &mColorResolveRenderTargets[colorIndexGL],
+                                       gl::FramebufferAttachment::kSlotResolve));
+    return angle::Result::Continue;
 }
 
 angle::Result FramebufferMtl::updateDepthRenderTarget(const gl::Context *context)
 {
+    auto *attachment = mState.getDepthAttachment();
+
     // Reset load store action
     mRenderPassDesc.depthAttachment.reset();
-    return updateCachedRenderTarget(context, mState.getDepthAttachment(), &mDepthRenderTarget);
+    ANGLE_TRY(updateCachedRenderTarget(context, attachment, &mDepthRenderTarget,
+                                       gl::FramebufferAttachment::kSlotMain));
+    ANGLE_TRY(updateCachedRenderTarget(context, attachment, &mDepthResolveRenderTarget,
+                                       gl::FramebufferAttachment::kSlotResolve));
+    return angle::Result::Continue;
 }
 
 angle::Result FramebufferMtl::updateStencilRenderTarget(const gl::Context *context)
 {
+    auto *attachment = mState.getStencilAttachment();
+
     // Reset load store action
     mRenderPassDesc.stencilAttachment.reset();
-    return updateCachedRenderTarget(context, mState.getStencilAttachment(), &mStencilRenderTarget);
+    ANGLE_TRY(updateCachedRenderTarget(context, attachment, &mStencilRenderTarget,
+                                       gl::FramebufferAttachment::kSlotMain));
+    ANGLE_TRY(updateCachedRenderTarget(context, attachment, &mStencilResolveRenderTarget,
+                                       gl::FramebufferAttachment::kSlotResolve));
+    return angle::Result::Continue;
 }
 
 angle::Result FramebufferMtl::updateCachedRenderTarget(const gl::Context *context,
                                                        const gl::FramebufferAttachment *attachment,
-                                                       RenderTargetMtl **cachedRenderTarget)
+                                                       RenderTargetMtl **cachedRenderTarget,
+                                                       int slot)
 {
     RenderTargetMtl *newRenderTarget = nullptr;
-    if (attachment)
+    if (attachment && attachment->isAttached(slot))
     {
-        ASSERT(attachment->isAttached());
-        ANGLE_TRY(attachment->getRenderTarget(context, attachment->getRenderToTextureSamples(),
-                                              &newRenderTarget));
+        ANGLE_TRY(attachment->getRenderTarget(
+            context, slot, attachment->getRenderToTextureSamples(), &newRenderTarget));
     }
     *cachedRenderTarget = newRenderTarget;
     return angle::Result::Continue;
@@ -1082,6 +1108,7 @@ angle::Result FramebufferMtl::prepareRenderPass(const gl::Context *context,
 
         mtl::RenderPassColorAttachmentDesc &colorAttachment = desc.colorAttachments[colorIndexGL];
         const RenderTargetMtl *colorRenderTarget            = mColorRenderTargets[colorIndexGL];
+        const RenderTargetMtl *colorResolveRenderTarget = mColorResolveRenderTargets[colorIndexGL];
 
         // GL allows data types of fragment shader color outputs to be incompatible with disabled
         // color attachments. To prevent various Metal validation issues, assign textures only to
@@ -1089,6 +1116,10 @@ angle::Result FramebufferMtl::prepareRenderPass(const gl::Context *context,
         if (colorRenderTarget && enabledDrawBuffers.test(colorIndexGL))
         {
             colorRenderTarget->toRenderPassAttachmentDesc(&colorAttachment);
+            if (colorResolveRenderTarget)
+            {
+                colorResolveRenderTarget->toRenderPassResolveAttachmentDesc(&colorAttachment);
+            }
 
             desc.numColorAttachments = std::max(desc.numColorAttachments, colorIndexGL + 1);
             desc.sampleCount = std::max(desc.sampleCount, colorRenderTarget->getRenderSamples());
@@ -1117,6 +1148,10 @@ angle::Result FramebufferMtl::prepareRenderPass(const gl::Context *context,
     if (mDepthRenderTarget)
     {
         mDepthRenderTarget->toRenderPassAttachmentDesc(&desc.depthAttachment);
+        if (mDepthResolveRenderTarget)
+        {
+            mDepthResolveRenderTarget->toRenderPassResolveAttachmentDesc(&desc.depthAttachment);
+        }
         desc.sampleCount = std::max(desc.sampleCount, mDepthRenderTarget->getRenderSamples());
     }
     else
@@ -1127,6 +1162,10 @@ angle::Result FramebufferMtl::prepareRenderPass(const gl::Context *context,
     if (mStencilRenderTarget)
     {
         mStencilRenderTarget->toRenderPassAttachmentDesc(&desc.stencilAttachment);
+        if (mStencilResolveRenderTarget)
+        {
+            mStencilResolveRenderTarget->toRenderPassResolveAttachmentDesc(&desc.stencilAttachment);
+        }
         desc.sampleCount = std::max(desc.sampleCount, mStencilRenderTarget->getRenderSamples());
     }
     else
@@ -1477,31 +1516,36 @@ angle::Result FramebufferMtl::invalidateImpl(const gl::Context *context,
                 }
             }
 
-            mtl::RenderPassColorAttachmentDesc &colorAttachment =
-                mRenderPassDesc.colorAttachments[i];
-            colorAttachment.storeAction = MTLStoreActionDontCare;
+            auto *resolveRenderTarget = mColorResolveRenderTargets[i];
+            auto &colorAttachment     = mRenderPassDesc.colorAttachments[i];
+            colorAttachment.storeAction =
+                resolveRenderTarget ? MTLStoreActionMultisampleResolve : MTLStoreActionDontCare;
             if (renderPassStarted)
             {
-                encoder->setColorStoreAction(MTLStoreActionDontCare, i);
+                encoder->setColorStoreAction(colorAttachment.storeAction, i);
             }
         }
     }
 
     if (invalidateDepthBuffer && mDepthRenderTarget)
     {
-        mRenderPassDesc.depthAttachment.storeAction = MTLStoreActionDontCare;
+        auto &depthAttachment = mRenderPassDesc.depthAttachment;
+        depthAttachment.storeAction =
+            mDepthResolveRenderTarget ? MTLStoreActionMultisampleResolve : MTLStoreActionDontCare;
         if (renderPassStarted)
         {
-            encoder->setDepthStoreAction(MTLStoreActionDontCare);
+            encoder->setDepthStoreAction(depthAttachment.storeAction);
         }
     }
 
     if (invalidateStencilBuffer && mStencilRenderTarget)
     {
-        mRenderPassDesc.stencilAttachment.storeAction = MTLStoreActionDontCare;
+        auto &stencilAttachment = mRenderPassDesc.stencilAttachment;
+        stencilAttachment.storeAction =
+            mStencilResolveRenderTarget ? MTLStoreActionMultisampleResolve : MTLStoreActionDontCare;
         if (renderPassStarted)
         {
-            encoder->setStencilStoreAction(MTLStoreActionDontCare);
+            encoder->setStencilStoreAction(stencilAttachment.storeAction);
         }
     }
 

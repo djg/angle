@@ -67,12 +67,13 @@ class FramebufferAttachment final
 
     ~FramebufferAttachment();
 
-    void detach(const Context *context, rx::UniqueSerial framebufferSerial);
+    void detach(const Context *context, int slot, rx::UniqueSerial framebufferSerial);
     void attach(const Context *context,
                 GLenum type,
                 GLenum binding,
                 const ImageIndex &textureIndex,
                 FramebufferAttachmentObject *resource,
+                int slot,
                 GLsizei numViews,
                 GLuint baseViewIndex,
                 bool isMultiview,
@@ -89,24 +90,17 @@ class FramebufferAttachment final
     GLenum getComponentType() const;
     GLenum getColorEncoding() const;
 
-    bool isTextureWithId(TextureID textureId) const
-    {
-        return mType == GL_TEXTURE && id() == textureId.value;
-    }
-    bool isExternalTexture() const
-    {
-        return mType == GL_TEXTURE && getTextureImageIndex().getType() == gl::TextureType::External;
-    }
-    bool isRenderbufferWithId(GLuint renderbufferId) const
-    {
-        return mType == GL_RENDERBUFFER && id() == renderbufferId;
-    }
+    GLenum type(int slot = kSlotMain) const;
 
-    GLenum getBinding() const { return mTarget.binding(); }
+    bool isTextureWithId(TextureID textureId) const;
+    bool isExternalTexture() const;
+    bool isRenderbufferWithId(GLuint renderbufferId) const;
+
+    GLenum getBinding() const { return mBinding; }
     GLuint id() const;
 
     // These methods are only legal to call on Texture attachments
-    const ImageIndex &getTextureImageIndex() const;
+    const ImageIndex &getTextureImageIndex(int slot = kSlotMain) const;
     TextureTarget cubeMapFace() const;
     GLint mipLevel() const;
     GLint layer() const;
@@ -129,8 +123,7 @@ class FramebufferAttachment final
     // This will always return the actual sample count of the attachment even if
     // render_to_texture extension is active on this FBattachment object.
     GLsizei getResourceSamples() const;
-    GLenum type() const { return mType; }
-    bool isAttached() const { return mType != GL_NONE; }
+    bool isAttached(int slot = kSlotMain) const;
     bool isRenderable(const Context *context) const;
     bool isYUV() const;
     // Checks whether the attachment is an external image such as AHB or dmabuf, where
@@ -156,12 +149,22 @@ class FramebufferAttachment final
 
     // "T" must be static_castable from FramebufferAttachmentRenderTarget
     template <typename T>
-    angle::Result getRenderTarget(const Context *context, GLsizei samples, T **rtOut) const
+    angle::Result getRenderTarget(const Context *context,
+                                  int slot,
+                                  GLsizei samples,
+                                  T **rtOut) const
     {
         static_assert(std::is_base_of<rx::FramebufferAttachmentRenderTarget, T>(),
                       "Invalid RenderTarget class.");
         return getRenderTargetImpl(
-            context, samples, reinterpret_cast<rx::FramebufferAttachmentRenderTarget **>(rtOut));
+            context, slot, samples,
+            reinterpret_cast<rx::FramebufferAttachmentRenderTarget **>(rtOut));
+    }
+
+    template <typename T>
+    angle::Result getRenderTarget(const Context *context, GLsizei samples, T **rtOut) const
+    {
+        return getRenderTarget(context, kSlotMain, samples, rtOut);
     }
 
     bool operator==(const FramebufferAttachment &other) const;
@@ -171,8 +174,13 @@ class FramebufferAttachment final
     static const GLint kDefaultBaseViewIndex;
     static const GLint kDefaultRenderToTextureSamples;
 
+    static constexpr int kSlotMain    = 0;
+    static constexpr int kSlotResolve = 1;
+    static constexpr int kSlotCount   = 2;
+
   private:
     angle::Result getRenderTargetImpl(const Context *context,
+                                      int slot,
                                       GLsizei samples,
                                       rx::FramebufferAttachmentRenderTarget **rtOut) const;
 
@@ -190,17 +198,17 @@ class FramebufferAttachment final
         Target(const Target &other);
         Target &operator=(const Target &other);
 
-        GLenum binding() const { return mBinding; }
+        GLenum type() const { return mType; }
         const ImageIndex &textureIndex() const { return mTextureIndex; }
 
       private:
-        GLenum mBinding;
+        GLenum mType;
         ImageIndex mTextureIndex;
     };
 
-    GLenum mType;
-    Target mTarget;
-    FramebufferAttachmentObject *mResource;
+    GLenum mBinding;
+    Target mTarget[kSlotCount];
+    FramebufferAttachmentObject *mResource[kSlotCount];
     GLsizei mNumViews;
     bool mIsMultiview;
     GLint mBaseViewIndex;
@@ -259,22 +267,23 @@ class FramebufferAttachmentObject : public angle::Subject, public angle::Observe
     virtual rx::FramebufferAttachmentObjectImpl *getAttachmentImpl() const = 0;
 };
 
-inline const ImageIndex &FramebufferAttachment::getTextureImageIndex() const
+inline const ImageIndex &FramebufferAttachment::getTextureImageIndex(int slot) const
 {
-    ASSERT(type() == GL_TEXTURE);
-    return mTarget.textureIndex();
+    ASSERT(type(slot) == GL_TEXTURE);
+    ASSERT(0 <= slot && slot < kSlotCount);
+    return mTarget[slot].textureIndex();
 }
 
 inline Extents FramebufferAttachment::getSize() const
 {
-    ASSERT(mResource);
-    return mResource->getAttachmentSize(mTarget.textureIndex());
+    ASSERT(mResource[kSlotMain]);
+    return mResource[kSlotMain]->getAttachmentSize(mTarget[kSlotMain].textureIndex());
 }
 
 inline Format FramebufferAttachment::getFormat() const
 {
     ASSERT(mResource);
-    return mResource->getAttachmentFormat(mTarget.binding(), mTarget.textureIndex());
+    return mResource[kSlotMain]->getAttachmentFormat(mBinding, mTarget[kSlotMain].textureIndex());
 }
 
 inline GLsizei FramebufferAttachment::getSamples() const
@@ -284,54 +293,83 @@ inline GLsizei FramebufferAttachment::getSamples() const
 
 inline GLsizei FramebufferAttachment::getResourceSamples() const
 {
-    ASSERT(mResource);
-    return mResource->getAttachmentSamples(mTarget.textureIndex());
+    ASSERT(mResource[kSlotMain]);
+    return mResource[kSlotMain]->getAttachmentSamples(mTarget[kSlotMain].textureIndex());
 }
 
 inline angle::Result FramebufferAttachment::getRenderTargetImpl(
     const Context *context,
+    int slot,
     GLsizei samples,
     rx::FramebufferAttachmentRenderTarget **rtOut) const
 {
-    ASSERT(mResource);
-    return mResource->getAttachmentRenderTarget(context, mTarget.binding(), mTarget.textureIndex(),
-                                                samples, rtOut);
+    ASSERT(0 <= slot && slot < kSlotCount);
+    ASSERT(mResource[slot]);
+    return mResource[slot]->getAttachmentRenderTarget(context, mBinding,
+                                                      mTarget[slot].textureIndex(), samples, rtOut);
+}
+
+inline GLenum FramebufferAttachment::type(int slot) const
+{
+    ASSERT(0 <= slot && slot < kSlotCount);
+    return mTarget[slot].type();
+}
+
+inline bool FramebufferAttachment::isAttached(int slot) const
+{
+    ASSERT(0 <= slot && slot < kSlotCount);
+    return mTarget[slot].type() != GL_NONE;
 }
 
 inline bool FramebufferAttachment::isRenderable(const Context *context) const
 {
-    ASSERT(mResource);
-    return mResource->isRenderable(context, mTarget.binding(), mTarget.textureIndex());
+    ASSERT(mResource[kSlotMain]);
+    return mResource[kSlotMain]->isRenderable(context, mBinding, mTarget[kSlotMain].textureIndex());
 }
 
 inline bool FramebufferAttachment::isYUV() const
 {
-    ASSERT(mResource);
-    return mResource->isYUV();
+    ASSERT(mResource[kSlotMain]);
+    return mResource[kSlotMain]->isYUV();
+}
+
+inline bool FramebufferAttachment::isTextureWithId(TextureID textureId) const
+{
+    return type() == GL_TEXTURE && id() == textureId.value;
+}
+
+inline bool FramebufferAttachment::isExternalTexture() const
+{
+    return type() == GL_TEXTURE && getTextureImageIndex().getType() == gl::TextureType::External;
+}
+
+inline bool FramebufferAttachment::isRenderbufferWithId(GLuint renderbufferId) const
+{
+    return type() == GL_RENDERBUFFER && id() == renderbufferId;
 }
 
 inline bool FramebufferAttachment::isExternalImageWithoutIndividualSync() const
 {
-    ASSERT(mResource);
-    return mResource->isExternalImageWithoutIndividualSync();
+    ASSERT(mResource[kSlotMain]);
+    return mResource[kSlotMain]->isExternalImageWithoutIndividualSync();
 }
 
 inline bool FramebufferAttachment::hasFrontBufferUsage() const
 {
-    ASSERT(mResource);
-    return mResource->hasFrontBufferUsage();
+    ASSERT(mResource[kSlotMain]);
+    return mResource[kSlotMain]->hasFrontBufferUsage();
 }
 
 inline bool FramebufferAttachment::hasFoveatedRendering() const
 {
-    ASSERT(mResource);
-    return mResource->hasFoveatedRendering();
+    ASSERT(mResource[kSlotMain]);
+    return mResource[kSlotMain]->hasFoveatedRendering();
 }
 
 inline const gl::FoveationState *FramebufferAttachment::getFoveationState() const
 {
-    ASSERT(mResource);
-    return mResource->getFoveationState();
+    ASSERT(mResource[kSlotMain]);
+    return mResource[kSlotMain]->getFoveationState();
 }
 }  // namespace gl
 

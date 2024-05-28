@@ -28,19 +28,19 @@ const GLsizei FramebufferAttachment::kDefaultNumViews             = 1;
 const GLint FramebufferAttachment::kDefaultBaseViewIndex          = 0;
 const GLint FramebufferAttachment::kDefaultRenderToTextureSamples = 0;
 
-FramebufferAttachment::Target::Target() : mBinding(GL_NONE), mTextureIndex() {}
+FramebufferAttachment::Target::Target() : mType(GL_NONE), mTextureIndex() {}
 
-FramebufferAttachment::Target::Target(GLenum binding, const ImageIndex &imageIndex)
-    : mBinding(binding), mTextureIndex(imageIndex)
+FramebufferAttachment::Target::Target(GLenum type, const ImageIndex &imageIndex)
+    : mType(type), mTextureIndex(imageIndex)
 {}
 
 FramebufferAttachment::Target::Target(const Target &other)
-    : mBinding(other.mBinding), mTextureIndex(other.mTextureIndex)
+    : mType(other.mType), mTextureIndex(other.mTextureIndex)
 {}
 
 FramebufferAttachment::Target &FramebufferAttachment::Target::operator=(const Target &other)
 {
-    this->mBinding      = other.mBinding;
+    this->mType         = other.mType;
     this->mTextureIndex = other.mTextureIndex;
     return *this;
 }
@@ -48,7 +48,7 @@ FramebufferAttachment::Target &FramebufferAttachment::Target::operator=(const Ta
 ////// FramebufferAttachment Implementation //////
 
 FramebufferAttachment::FramebufferAttachment()
-    : mType(GL_NONE),
+    : mBinding(GL_NONE),
       mResource(nullptr),
       mNumViews(kDefaultNumViews),
       mIsMultiview(false),
@@ -64,8 +64,9 @@ FramebufferAttachment::FramebufferAttachment(const Context *context,
                                              rx::UniqueSerial framebufferSerial)
     : mResource(nullptr)
 {
-    attach(context, type, binding, textureIndex, resource, kDefaultNumViews, kDefaultBaseViewIndex,
-           false, kDefaultRenderToTextureSamples, framebufferSerial);
+    attach(context, type, binding, textureIndex, resource, gl::FramebufferAttachment::kSlotMain,
+           kDefaultNumViews, kDefaultBaseViewIndex, false, kDefaultRenderToTextureSamples,
+           framebufferSerial);
 }
 
 FramebufferAttachment::FramebufferAttachment(FramebufferAttachment &&other)
@@ -76,7 +77,7 @@ FramebufferAttachment::FramebufferAttachment(FramebufferAttachment &&other)
 
 FramebufferAttachment &FramebufferAttachment::operator=(FramebufferAttachment &&other)
 {
-    std::swap(mType, other.mType);
+    std::swap(mBinding, other.mBinding);
     std::swap(mTarget, other.mTarget);
     std::swap(mResource, other.mResource);
     std::swap(mNumViews, other.mNumViews);
@@ -91,20 +92,36 @@ FramebufferAttachment::~FramebufferAttachment()
     ASSERT(!isAttached());
 }
 
-void FramebufferAttachment::detach(const Context *context, rx::UniqueSerial framebufferSerial)
+void FramebufferAttachment::detach(const Context *context,
+                                   int slot,
+                                   rx::UniqueSerial framebufferSerial)
 {
-    mType = GL_NONE;
-    if (mResource != nullptr)
+    switch (slot)
     {
-        mResource->onDetach(context, framebufferSerial);
-        mResource = nullptr;
-    }
-    mNumViews      = kDefaultNumViews;
-    mIsMultiview   = false;
-    mBaseViewIndex = kDefaultBaseViewIndex;
+        case kSlotMain:
+            mBinding = GL_NONE;
+            if (mResource[kSlotMain] != nullptr)
+            {
+                mResource[kSlotMain]->onDetach(context, framebufferSerial);
+                mResource[kSlotMain] = nullptr;
+            }
+            mNumViews      = kDefaultNumViews;
+            mIsMultiview   = false;
+            mBaseViewIndex = kDefaultBaseViewIndex;
 
-    // not technically necessary, could omit for performance
-    mTarget = Target();
+            // not technically necessary, could omit for performance
+            mTarget[kSlotMain] = Target();
+            break;
+
+        case kSlotResolve:
+            if (mResource[kSlotResolve] != nullptr)
+            {
+                mResource[kSlotResolve]->onDetach(context, framebufferSerial);
+                mResource[kSlotResolve] = nullptr;
+            }
+            mTarget[kSlotResolve] = Target();
+            break;
+    }
 }
 
 void FramebufferAttachment::attach(const Context *context,
@@ -112,6 +129,7 @@ void FramebufferAttachment::attach(const Context *context,
                                    GLenum binding,
                                    const ImageIndex &textureIndex,
                                    FramebufferAttachmentObject *resource,
+                                   int slot,
                                    GLsizei numViews,
                                    GLuint baseViewIndex,
                                    bool isMultiview,
@@ -120,24 +138,28 @@ void FramebufferAttachment::attach(const Context *context,
 {
     if (resource == nullptr)
     {
-        detach(context, framebufferSerial);
+        detach(context, slot, framebufferSerial);
         return;
     }
 
-    mType                   = type;
-    mTarget                 = Target(binding, textureIndex);
-    mNumViews               = numViews;
-    mBaseViewIndex          = baseViewIndex;
-    mIsMultiview            = isMultiview;
-    mRenderToTextureSamples = type == GL_RENDERBUFFER ? kDefaultRenderToTextureSamples : samples;
+    mTarget[slot] = Target(type, textureIndex);
+    if (slot == kSlotMain)
+    {
+        mBinding       = binding;
+        mNumViews      = numViews;
+        mBaseViewIndex = baseViewIndex;
+        mIsMultiview   = isMultiview;
+        mRenderToTextureSamples =
+            type == GL_RENDERBUFFER ? kDefaultRenderToTextureSamples : samples;
+    }
     resource->onAttach(context, framebufferSerial);
 
-    if (mResource != nullptr)
+    if (mResource[slot] != nullptr)
     {
-        mResource->onDetach(context, framebufferSerial);
+        mResource[slot]->onDetach(context, framebufferSerial);
     }
 
-    mResource = resource;
+    mResource[slot] = resource;
 }
 
 GLuint FramebufferAttachment::getRedSize() const
@@ -182,34 +204,34 @@ GLenum FramebufferAttachment::getColorEncoding() const
 
 GLuint FramebufferAttachment::id() const
 {
-    return mResource->getId();
+    return mResource[kSlotMain]->getId();
 }
 
 TextureTarget FramebufferAttachment::cubeMapFace() const
 {
-    ASSERT(mType == GL_TEXTURE);
+    ASSERT(mTarget[kSlotMain].type() == GL_TEXTURE);
 
-    const auto &index = mTarget.textureIndex();
+    const auto &index = mTarget[kSlotMain].textureIndex();
     return index.getType() == TextureType::CubeMap ? index.getTarget() : TextureTarget::InvalidEnum;
 }
 
 GLint FramebufferAttachment::mipLevel() const
 {
     ASSERT(type() == GL_TEXTURE);
-    return mTarget.textureIndex().getLevelIndex();
+    return mTarget[kSlotMain].textureIndex().getLevelIndex();
 }
 
 GLint FramebufferAttachment::layer() const
 {
-    ASSERT(mType == GL_TEXTURE);
+    ASSERT(type() == GL_TEXTURE);
 
-    const gl::ImageIndex &index = mTarget.textureIndex();
+    const gl::ImageIndex &index = mTarget[kSlotMain].textureIndex();
     return (index.has3DLayer() ? index.getLayerIndex() : 0);
 }
 
 bool FramebufferAttachment::isLayered() const
 {
-    return mTarget.textureIndex().isLayered();
+    return mTarget[kSlotMain].textureIndex().isLayered();
 }
 
 bool FramebufferAttachment::isMultiview() const
@@ -224,9 +246,9 @@ GLint FramebufferAttachment::getBaseViewIndex() const
 
 bool FramebufferAttachment::isRenderToTexture() const
 {
-    ASSERT(mRenderToTextureSamples == kDefaultRenderToTextureSamples || mType == GL_TEXTURE);
+    ASSERT(mRenderToTextureSamples == kDefaultRenderToTextureSamples || type() == GL_TEXTURE);
 
-    if (mType == GL_RENDERBUFFER)
+    if (type() == GL_RENDERBUFFER)
     {
         return getRenderbuffer()->getMultisamplingMode() ==
                MultisamplingMode::MultisampledRenderToTexture;
@@ -236,9 +258,9 @@ bool FramebufferAttachment::isRenderToTexture() const
 
 GLsizei FramebufferAttachment::getRenderToTextureSamples() const
 {
-    ASSERT(mRenderToTextureSamples == kDefaultRenderToTextureSamples || mType == GL_TEXTURE);
+    ASSERT(mRenderToTextureSamples == kDefaultRenderToTextureSamples || type() == GL_TEXTURE);
 
-    if (mType == GL_RENDERBUFFER)
+    if (type() == GL_RENDERBUFFER)
     {
         return getRenderbuffer()->getState().getSamples();
     }
@@ -247,34 +269,41 @@ GLsizei FramebufferAttachment::getRenderToTextureSamples() const
 
 Texture *FramebufferAttachment::getTexture() const
 {
-    return rx::GetAs<Texture>(mResource);
+    return rx::GetAs<Texture>(mResource[kSlotMain]);
 }
 
 Renderbuffer *FramebufferAttachment::getRenderbuffer() const
 {
-    return rx::GetAs<Renderbuffer>(mResource);
+    return rx::GetAs<Renderbuffer>(mResource[kSlotMain]);
 }
 
 const egl::Surface *FramebufferAttachment::getSurface() const
 {
-    return rx::GetAs<egl::Surface>(mResource);
+    return rx::GetAs<egl::Surface>(mResource[kSlotMain]);
 }
 
 FramebufferAttachmentObject *FramebufferAttachment::getResource() const
 {
-    return mResource;
+    return mResource[kSlotMain];
 }
 
 bool FramebufferAttachment::operator==(const FramebufferAttachment &other) const
 {
-    if (mResource != other.mResource || mType != other.mType || mNumViews != other.mNumViews ||
-        mIsMultiview != other.mIsMultiview || mBaseViewIndex != other.mBaseViewIndex ||
+    if (mResource[kSlotMain] != other.mResource[kSlotMain] ||
+        mTarget[kSlotMain].type() != other.mTarget[kSlotMain].type() ||
+        mResource[kSlotResolve] != other.mResource[kSlotResolve] ||
+        mTarget[kSlotResolve].type() != other.mTarget[kSlotResolve].type() ||
+        mNumViews != other.mNumViews || mIsMultiview != other.mIsMultiview ||
+        mBaseViewIndex != other.mBaseViewIndex ||
         mRenderToTextureSamples != other.mRenderToTextureSamples)
     {
         return false;
     }
 
-    if (mType == GL_TEXTURE && getTextureImageIndex() != other.getTextureImageIndex())
+    if ((type(kSlotMain) == GL_TEXTURE &&
+         getTextureImageIndex(kSlotMain) != other.getTextureImageIndex(kSlotMain)) ||
+        (type(kSlotResolve) == GL_TEXTURE &&
+         getTextureImageIndex(kSlotResolve) != other.getTextureImageIndex(kSlotResolve)))
     {
         return false;
     }
@@ -289,22 +318,40 @@ bool FramebufferAttachment::operator!=(const FramebufferAttachment &other) const
 
 InitState FramebufferAttachment::initState() const
 {
-    return mResource ? mResource->initState(mTarget.binding(), mTarget.textureIndex())
-                     : InitState::Initialized;
+    InitState initState = InitState::Initialized;
+    for (int slot = 0; slot < kSlotCount; ++slot)
+    {
+        if (mResource[slot] && mResource[slot]->initState(mBinding, mTarget[slot].textureIndex()) ==
+                                   InitState::MayNeedInit)
+        {
+            initState = InitState::MayNeedInit;
+        }
+    }
+
+    return initState;
 }
 
 angle::Result FramebufferAttachment::initializeContents(const Context *context) const
 {
-    ASSERT(mResource);
-    ANGLE_TRY(mResource->initializeContents(context, mTarget.binding(), mTarget.textureIndex()));
+    ASSERT(mResource[kSlotMain]);
+    ANGLE_TRY(mResource[kSlotMain]->initializeContents(context, mBinding,
+                                                       mTarget[kSlotMain].textureIndex()));
+    if (mResource[kSlotResolve])
+    {
+        ANGLE_TRY(mResource[kSlotResolve]->initializeContents(
+            context, mBinding, mTarget[kSlotResolve].textureIndex()));
+    }
     setInitState(InitState::Initialized);
     return angle::Result::Continue;
 }
 
 void FramebufferAttachment::setInitState(InitState initState) const
 {
-    ASSERT(mResource);
-    mResource->setInitState(mTarget.binding(), mTarget.textureIndex(), initState);
+    ASSERT(mResource[kSlotMain]);
+    mResource[kSlotMain]->setInitState(mBinding, mTarget[kSlotMain].textureIndex(), initState);
+    if (mResource[kSlotResolve])
+        mResource[kSlotResolve]->setInitState(mBinding, mTarget[kSlotResolve].textureIndex(),
+                                              initState);
 }
 
 ////// FramebufferAttachmentObject Implementation //////
