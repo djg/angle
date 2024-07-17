@@ -1295,6 +1295,7 @@ bool TCompiler::compile(const char *const shaderStrings[],
         return true;
 
     ShCompileOptions compileOptions = compileOptionsIn;
+    compileOptions.intermediateTree = true;
 
     // Apply key workarounds.
     if (shouldFlattenPragmaStdglInvariantAll())

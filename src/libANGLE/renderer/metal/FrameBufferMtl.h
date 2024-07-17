@@ -175,9 +175,11 @@ class FramebufferMtl : public FramebufferImpl
     mtl::RenderCommandEncoder *ensureRenderPassStarted(const gl::Context *context,
                                                        const mtl::RenderPassDesc &desc);
 
-    angle::Result updateColorRenderTarget(const gl::Context *context, size_t colorIndexGL);
-    angle::Result updateDepthRenderTarget(const gl::Context *context);
-    angle::Result updateStencilRenderTarget(const gl::Context *context);
+    angle::Result updateColorRenderTarget(const gl::Context *context,
+                                          size_t colorIndexGL,
+                                          bool updateResolveTarget);
+    angle::Result updateDepthRenderTarget(const gl::Context *context, bool updateResolveTarget);
+    angle::Result updateStencilRenderTarget(const gl::Context *context, bool updateResolveTarget);
     angle::Result updateCachedRenderTarget(const gl::Context *context,
                                            const gl::FramebufferAttachment *attachment,
                                            RenderTargetMtl **cachedRenderTarget);
@@ -207,6 +209,12 @@ class FramebufferMtl : public FramebufferImpl
     angle::FixedVector<RenderTargetMtl *, mtl::kMaxRenderTargets> mColorRenderTargets;
     RenderTargetMtl *mDepthRenderTarget   = nullptr;
     RenderTargetMtl *mStencilRenderTarget = nullptr;
+
+    // GL_WEBKIT_explicit_resolve_target
+    angle::FixedVector<RenderTargetMtl *, mtl::kMaxRenderTargets> mColorResolveRenderTargets;
+    RenderTargetMtl *mDepthResolveRenderTarget   = nullptr;
+    RenderTargetMtl *mStencilResolveRenderTarget = nullptr;
+
     mtl::RenderPassDesc mRenderPassDesc;
 
     const mtl::Format *mRenderPassFirstColorAttachmentFormat = nullptr;

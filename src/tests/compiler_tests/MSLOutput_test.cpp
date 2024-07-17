@@ -921,3 +921,44 @@ TEST_F(MSLVertexOutputTest, VertexIDIvecNoCrash)
 void main(){ivec2 xy=ivec2((+gl_VertexID));gl_Position=vec4((xy), 0,1);})";
     compile(kShader);
 }
+
+TEST_F(MSLOutputTest, BarTest)
+{
+    const char kShader[] = R"(#version 300 es
+precision mediump float;
+struct s1{vec3 v;};
+struct s2{s1 s;}a;
+s2 b;
+void main()
+{ if(a==b)
+    {}
+})";
+    compile(kShader);
+}
+
+TEST_F(MSLVertexOutputTest, BazTest)
+{
+    const char kShader[] = R"(#version 300 es
+precision mediump float;
+//struct s1{vec3 v;} a;
+//s1 b;
+vec3 a, b;
+void main()
+{ if(a==b)
+    {}
+})";
+    compile(kShader);
+}
+
+TEST_F(MSLVertexOutputTest, FooTest)
+{
+    const char kShader[] = R"(#version 300 es
+uniform C {
+    int foo;
+};
+void main() {
+    vec2 U;
+    vec2((U=U, foo));
+})";
+    compile(kShader);
+}

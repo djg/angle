@@ -1179,6 +1179,10 @@ void DisplayMtl::initializeExtensions() const
             mNativeCaps.maxImageUnits = gl::IMPLEMENTATION_MAX_PIXEL_LOCAL_STORAGE_PLANES;
         }
     }
+
+    // GL_WEBKIT_explicit_resolve_target
+    mNativeExtensions.explicitResolveTargetWEBKIT = true;
+
     // "The GPUs in Apple3 through Apple8 families only support memory barriers for compute command
     // encoders, and for vertex-to-vertex and vertex-to-fragment stages of render command encoders."
     mHasFragmentMemoryBarriers = !supportsAppleGPUFamily(3);
@@ -1237,7 +1241,8 @@ void DisplayMtl::initializeFeatures()
     bool isOSX       = TARGET_OS_OSX;
     bool isCatalyst  = TARGET_OS_MACCATALYST;
     bool isSimulator = TARGET_OS_SIMULATOR;
-    bool isARM       = ANGLE_APPLE_IS_ARM;
+    // bool isVision    = TARGET_OS_VISION;
+    bool isARM = ANGLE_APPLE_IS_ARM;
 
     ApplyFeatureOverrides(&mFeatures, getState().featureOverrides);
     if (mState.featureOverrides.allDisabled)
@@ -1373,6 +1378,10 @@ void DisplayMtl::initializeFeatures()
     // Disabled on Mac11 due to test failures. http://crbug.com/1522730
     ANGLE_FEATURE_CONDITION((&mFeatures), injectAsmStatementIntoLoopBodies,
                             GetMacOSVersion() >= OSVersion(12, 0, 0));
+
+    // GL_WEBKIT_explicit_resolve_target
+    ANGLE_FEATURE_CONDITION((&mFeatures), explicitResolveTarget,
+                            /*isVision*/ true);  // TODO(djg): Enable on vision
 }
 
 angle::Result DisplayMtl::initializeShaderLibrary()

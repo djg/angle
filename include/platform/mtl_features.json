@@ -1,6 +1,6 @@
 {
     "description": [
-        "Copyright 2022 The ANGLE Project Authors. All rights reserved.",
+        "Copyright 2024 The ANGLE Project Authors. All rights reserved.",
         "Use of this source code is governed by a BSD-style license that can be",
         "found in the LICENSE file.",
         "",
@@ -451,6 +451,13 @@
                 "having side effects and not optimized out."
             ],
             "issue": "http://crbug.com/1513738"
+        },
+        {
+            "name": "explicit_resolve_target",
+            "category": "Features",
+            "description": [
+                "Enable GL_WEBKIT_explicit_resolve_target extension"
+            ]
         }
     ]
 }

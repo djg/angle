@@ -156,6 +156,7 @@ enum class Feature
     ExplicitFragmentLocations,
     ExplicitlyCastMediumpFloatTo16Bit,
     ExplicitlyEnablePerSampleShading,
+    ExplicitResolveTarget,
     ExposeNonConformantExtensionsAndVersions,
     FinishDoesNotCauseQueriesToBeAvailable,
     FlushAfterEndingTransformFeedback,
